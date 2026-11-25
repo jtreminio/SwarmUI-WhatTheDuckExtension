@@ -1915,6 +1915,7 @@ ${failures.join("\n")}`
 
   // frontend/settings.ts
   var STATUS_TIMEOUT_MS = 5e3;
+  var CLIP_PROJ_INSTALL_ID = "whattheduck-install-clipproj";
   var SERVER_PATH_PLACEHOLDER_FALLBACK = "/path/to/SwarmUI";
   var serverPathPlaceholder = (serverRootPath2) => serverRootPath2?.trim() || SERVER_PATH_PLACEHOLDER_FALLBACK;
   var renderMappingSelect = (className, placeholder, options, value) => {
@@ -2064,6 +2065,19 @@ ${failures.join("\n")}`
                                 <br>Allowed range: ${MIN_METADATA_COLUMN_WIDTH}–${MAX_METADATA_COLUMN_WIDTH} px. Applies immediately after saving.
                             </div>
 
+                            <div class="auto-input auto-input-flex">
+                                <label class="auto-input-name" for="whattheduck-minimax-image-text-encoder">MiniMax H3 Image Text Encoder</label>
+                                <select class="auto-dropdown" id="whattheduck-minimax-image-text-encoder">
+                                    <option value="32b">32B (default)</option>
+                                    <option value="8b"${state.miniMaxImageTextEncoder === "8b" ? " selected" : ""}>8B (INT8 ConvRot)</option>
+                                    <option value="4b"${state.miniMaxImageTextEncoder === "4b" ? " selected" : ""}>4B (FP8 scaled)</option>
+                                </select>
+                                <span id="${CLIP_PROJ_INSTALL_ID}" hidden>
+                                    <button type="button" class="basic-button">Install ComfyUI-ClipProj</button>
+                                </span>
+                            </div>
+                            <p>8B and 4B use less VRAM and require <a href="https://github.com/nicolab28/ComfyUI-ClipProj" target="_blank" rel="noopener noreferrer">ComfyUI-ClipProj</a> 0.1.13 or later. SwarmUI downloads the selected encoder and projection on first use.</p>
+
                         </div>
                     </div>
 
@@ -2161,6 +2175,7 @@ ${failures.join("\n")}`
   var trimPromptVariables = false;
   var normalizeOutputFilenames = false;
   var metadataColumnMinWidth = DEFAULT_METADATA_COLUMN_MIN_WIDTH;
+  var miniMaxImageTextEncoder = "32b";
   var archFolderMappings = [];
   var clipboardPathFrom = "";
   var clipboardPathTo = "";
@@ -2233,6 +2248,17 @@ ${failures.join("\n")}`
         if (metadataWidthInput) {
           metadataWidthInput.value = String(metadataColumnMinWidth);
         }
+        miniMaxImageTextEncoder = data.miniMaxImageTextEncoder ?? "32b";
+        const miniMaxInput = document.querySelector(
+          "#whattheduck-minimax-image-text-encoder"
+        );
+        if (miniMaxInput) {
+          miniMaxInput.value = miniMaxImageTextEncoder;
+        }
+        const clipProjInstaller = document.getElementById(CLIP_PROJ_INSTALL_ID);
+        if (clipProjInstaller) {
+          clipProjInstaller.hidden = data.clipProjInstalled !== false || typeof installFeatureById !== "function";
+        }
         const fromInput = document.getElementById(
           "whattheduck-clipboard-from"
         );
@@ -2277,6 +2303,9 @@ ${failures.join("\n")}`
     }
     const nextClipboardFrom = readValue("whattheduck-clipboard-from").trim();
     const nextClipboardTo = readValue("whattheduck-clipboard-to").trim();
+    const nextMiniMaxImageTextEncoder = readValue(
+      "whattheduck-minimax-image-text-encoder"
+    );
     genericRequest(
       "WhatTheDuckSaveSettings",
       {
@@ -2284,6 +2313,7 @@ ${failures.join("\n")}`
         trimPromptVariables: nextTrimPromptVariables,
         normalizeOutputFilenames: nextNormalizeOutputFilenames,
         metadataColumnMinWidth: nextMetadataColumnMinWidth,
+        miniMaxImageTextEncoder: nextMiniMaxImageTextEncoder,
         archFolderMappings: JSON.stringify(nextArchMappings),
         clipboardPathFrom: nextClipboardFrom,
         clipboardPathTo: nextClipboardTo
@@ -2294,6 +2324,7 @@ ${failures.join("\n")}`
           trimPromptVariables = nextTrimPromptVariables;
           normalizeOutputFilenames = nextNormalizeOutputFilenames;
           metadataColumnMinWidth = nextMetadataColumnMinWidth;
+          miniMaxImageTextEncoder = nextMiniMaxImageTextEncoder;
           setMetadataColumnMinWidth(metadataColumnMinWidth);
           clipboardPathFrom = nextClipboardFrom;
           clipboardPathTo = nextClipboardTo;
@@ -2318,6 +2349,7 @@ ${failures.join("\n")}`
       trimPromptVariables,
       normalizeOutputFilenames,
       metadataColumnMinWidth,
+      miniMaxImageTextEncoder,
       archFolderMappings,
       clipboardPathFrom,
       clipboardPathTo,
@@ -2325,6 +2357,10 @@ ${failures.join("\n")}`
     });
     loadSettings();
     initArchPickers(document);
+    document.querySelector(`#${CLIP_PROJ_INSTALL_ID} button`)?.addEventListener(
+      "click",
+      () => installFeatureById("clipproj", CLIP_PROJ_INSTALL_ID)
+    );
     const form = document.getElementById("whattheduck-form");
     if (form) {
       form.addEventListener("submit", (e) => {

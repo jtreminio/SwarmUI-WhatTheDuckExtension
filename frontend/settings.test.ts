@@ -468,3 +468,63 @@ describe("metadata column width setting", () => {
         jest.runOnlyPendingTimers();
     });
 });
+
+describe("MiniMax H3 Image text encoder setting", () => {
+    afterEach(() => {
+        jest.useRealTimers();
+        document.body.innerHTML = "";
+        Reflect.deleteProperty(globalThis, "installFeatureById");
+    });
+
+    it.each([
+        [undefined, "32b", false],
+        ["8b", "8b", true],
+        ["4b", "4b", true],
+    ])("loads %s and saves a new selection", (saved, expected, installed) => {
+        jest.useFakeTimers();
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        globalThis.registerNewTool = jest.fn(() => container);
+        globalThis.installFeatureById = jest.fn();
+        const requests: { route: string; data: Record<string, unknown> }[] = [];
+        globalThis.genericRequest = ((route, data, callback) => {
+            requests.push({ route, data });
+            (callback as (response: unknown) => void)({
+                success: true,
+                keyboardNavigationEnabled: false,
+                miniMaxImageTextEncoder: saved,
+                clipProjInstalled: installed,
+            });
+        }) as typeof genericRequest;
+
+        whatTheDuck.init();
+        const select = container.querySelector<HTMLSelectElement>(
+            "#whattheduck-minimax-image-text-encoder",
+        );
+        expect(select?.value).toBe(expected);
+        expect(Array.from(select?.options ?? [], ({ value }) => value)).toEqual(
+            ["32b", "8b", "4b"],
+        );
+
+        const installer = container.querySelector<HTMLElement>(
+            "#whattheduck-install-clipproj",
+        );
+        expect(installer?.hidden).toBe(installed);
+        if (!installed) {
+            installer?.querySelector("button")?.click();
+            expect(installFeatureById).toHaveBeenCalledWith(
+                "clipproj",
+                "whattheduck-install-clipproj",
+            );
+        }
+        if (select) select.value = "4b";
+        container
+            .querySelector("form")
+            ?.dispatchEvent(new Event("submit", { cancelable: true }));
+        expect(requests.at(-1)).toMatchObject({
+            route: "WhatTheDuckSaveSettings",
+            data: { miniMaxImageTextEncoder: "4b" },
+        });
+        jest.runOnlyPendingTimers();
+    });
+});

@@ -17,12 +17,16 @@ import {
     validMetadataColumnWidth,
 } from "./metadataColumnWidth";
 
+type MiniMaxImageTextEncoder = "32b" | "8b" | "4b";
+
 interface WhatTheDuckSettingsResponse {
     success: boolean;
     keyboardNavigationEnabled?: boolean;
     trimPromptVariables?: boolean;
     normalizeOutputFilenames?: boolean;
     metadataColumnMinWidth?: number;
+    miniMaxImageTextEncoder?: MiniMaxImageTextEncoder;
+    clipProjInstalled?: boolean;
     clipboardPathFrom?: string;
     clipboardPathTo?: string;
     serverRootPath?: string;
@@ -36,6 +40,7 @@ export interface SettingsFormState {
     trimPromptVariables: boolean;
     normalizeOutputFilenames?: boolean;
     metadataColumnMinWidth?: number;
+    miniMaxImageTextEncoder?: MiniMaxImageTextEncoder;
     archFolderMappings: ArchFolderMapping[];
     clipboardPathFrom: string;
     clipboardPathTo: string;
@@ -44,6 +49,7 @@ export interface SettingsFormState {
 }
 
 const STATUS_TIMEOUT_MS = 5000;
+const CLIP_PROJ_INSTALL_ID = "whattheduck-install-clipproj";
 
 /** Stand-in shown for the Server Path Prefix before the server reports its base path. */
 export const SERVER_PATH_PLACEHOLDER_FALLBACK = "/path/to/SwarmUI";
@@ -256,6 +262,19 @@ export const renderSettingsForm = (state: SettingsFormState): string => `
                                 <br>Allowed range: ${MIN_METADATA_COLUMN_WIDTH}–${MAX_METADATA_COLUMN_WIDTH} px. Applies immediately after saving.
                             </div>
 
+                            <div class="auto-input auto-input-flex">
+                                <label class="auto-input-name" for="whattheduck-minimax-image-text-encoder">MiniMax H3 Image Text Encoder</label>
+                                <select class="auto-dropdown" id="whattheduck-minimax-image-text-encoder">
+                                    <option value="32b">32B (default)</option>
+                                    <option value="8b"${state.miniMaxImageTextEncoder === "8b" ? " selected" : ""}>8B (INT8 ConvRot)</option>
+                                    <option value="4b"${state.miniMaxImageTextEncoder === "4b" ? " selected" : ""}>4B (FP8 scaled)</option>
+                                </select>
+                                <span id="${CLIP_PROJ_INSTALL_ID}" hidden>
+                                    <button type="button" class="basic-button">Install ComfyUI-ClipProj</button>
+                                </span>
+                            </div>
+                            <p>8B and 4B use less VRAM and require <a href="https://github.com/nicolab28/ComfyUI-ClipProj" target="_blank" rel="noopener noreferrer">ComfyUI-ClipProj</a> 0.1.13 or later. SwarmUI downloads the selected encoder and projection on first use.</p>
+
                         </div>
                     </div>
 
@@ -356,6 +375,7 @@ let keyboardNavigationEnabled = true;
 let trimPromptVariables = false;
 let normalizeOutputFilenames = false;
 let metadataColumnMinWidth = DEFAULT_METADATA_COLUMN_MIN_WIDTH;
+let miniMaxImageTextEncoder: MiniMaxImageTextEncoder = "32b";
 let archFolderMappings: ArchFolderMapping[] = [];
 let clipboardPathFrom = "";
 let clipboardPathTo = "";
@@ -369,7 +389,8 @@ const readChecked = (id: string): boolean =>
     (document.getElementById(id) as HTMLInputElement | null)?.checked ?? false;
 
 const readValue = (id: string): string =>
-    (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+    (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null)
+        ?.value ?? "";
 
 // --- DOM apply helpers (thin wrappers around the pure renderers) -------------
 
@@ -453,6 +474,20 @@ const loadSettings = (): void => {
             if (metadataWidthInput) {
                 metadataWidthInput.value = String(metadataColumnMinWidth);
             }
+            miniMaxImageTextEncoder = data.miniMaxImageTextEncoder ?? "32b";
+            const miniMaxInput = document.querySelector<HTMLSelectElement>(
+                "#whattheduck-minimax-image-text-encoder",
+            );
+            if (miniMaxInput) {
+                miniMaxInput.value = miniMaxImageTextEncoder;
+            }
+            const clipProjInstaller =
+                document.getElementById(CLIP_PROJ_INSTALL_ID);
+            if (clipProjInstaller) {
+                clipProjInstaller.hidden =
+                    data.clipProjInstalled !== false ||
+                    typeof installFeatureById !== "function";
+            }
             const fromInput = document.getElementById(
                 "whattheduck-clipboard-from",
             ) as HTMLInputElement | null;
@@ -500,6 +535,9 @@ const saveSettings = (): void => {
     }
     const nextClipboardFrom = readValue("whattheduck-clipboard-from").trim();
     const nextClipboardTo = readValue("whattheduck-clipboard-to").trim();
+    const nextMiniMaxImageTextEncoder = readValue(
+        "whattheduck-minimax-image-text-encoder",
+    ) as MiniMaxImageTextEncoder;
 
     genericRequest<WhatTheDuckSettingsResponse>(
         "WhatTheDuckSaveSettings",
@@ -508,6 +546,7 @@ const saveSettings = (): void => {
             trimPromptVariables: nextTrimPromptVariables,
             normalizeOutputFilenames: nextNormalizeOutputFilenames,
             metadataColumnMinWidth: nextMetadataColumnMinWidth,
+            miniMaxImageTextEncoder: nextMiniMaxImageTextEncoder,
             archFolderMappings: JSON.stringify(nextArchMappings),
             clipboardPathFrom: nextClipboardFrom,
             clipboardPathTo: nextClipboardTo,
@@ -518,6 +557,7 @@ const saveSettings = (): void => {
                 trimPromptVariables = nextTrimPromptVariables;
                 normalizeOutputFilenames = nextNormalizeOutputFilenames;
                 metadataColumnMinWidth = nextMetadataColumnMinWidth;
+                miniMaxImageTextEncoder = nextMiniMaxImageTextEncoder;
                 setMetadataColumnMinWidth(metadataColumnMinWidth);
                 clipboardPathFrom = nextClipboardFrom;
                 clipboardPathTo = nextClipboardTo;
@@ -545,6 +585,7 @@ const init = (): void => {
         trimPromptVariables,
         normalizeOutputFilenames,
         metadataColumnMinWidth,
+        miniMaxImageTextEncoder,
         archFolderMappings,
         clipboardPathFrom,
         clipboardPathTo,
@@ -553,6 +594,12 @@ const init = (): void => {
 
     loadSettings();
     initArchPickers(document);
+
+    document
+        .querySelector(`#${CLIP_PROJ_INSTALL_ID} button`)
+        ?.addEventListener("click", () =>
+            installFeatureById("clipproj", CLIP_PROJ_INSTALL_ID),
+        );
 
     const form = document.getElementById("whattheduck-form");
     if (form) {

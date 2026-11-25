@@ -1,4 +1,8 @@
 declare function registerNewTool(id: string, name: string): HTMLElement;
+declare function installFeatureById(
+    featureId: string,
+    buttonContainerId: string,
+): void;
 
 /**
  * Callback signature of SwarmUI's `ModelDownloaderUtil.getCivitaiMetadata`.

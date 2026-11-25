@@ -46,6 +46,7 @@ public class WhatTheDuckExtension : Extension
         Logs.Info("WhatTheDuck Extension initializing...");
 
         PromptVariableTrimming.Register();
+        MiniMaxImageTextEncoder.Register();
 
         API.RegisterAPICall(ModelHashOverrides.WhatTheDuckGetModelHashOverride, false, Permissions.EditModelMetadata);
         API.RegisterAPICall(ModelHashOverrides.WhatTheDuckSaveModelHashOverride, true, Permissions.EditModelMetadata);
@@ -84,6 +85,11 @@ public class WhatTheDuckExtension : Extension
                 if (settings.TryGetValue("trimPromptVariables", out JToken trimPromptVariablesToken))
                 {
                     TrimPromptVariables = trimPromptVariablesToken.Value<bool>();
+                }
+                if (settings["miniMaxImageTextEncoder"] is JValue { Type: JTokenType.String, Value: string encoder } &&
+                    MiniMaxImageTextEncoder.IsValid(encoder))
+                {
+                    MiniMaxImageTextEncoder.Selection = encoder;
                 }
                 if (settings.TryGetValue("metadataColumnMinWidth", out JToken metadataColumnMinWidthToken)
                     && metadataColumnMinWidthToken.Type == JTokenType.Integer
@@ -133,6 +139,7 @@ public class WhatTheDuckExtension : Extension
                 ["trimPromptVariables"] = TrimPromptVariables,
                 ["metadataColumnMinWidth"] = MetadataColumnMinWidth,
                 ["normalizeOutputFilenames"] = OutputFilenameNormalization.Enabled,
+                ["miniMaxImageTextEncoder"] = MiniMaxImageTextEncoder.Selection,
                 ["clipboardPathFrom"] = ClipboardPathFrom,
                 ["clipboardPathTo"] = ClipboardPathTo,
                 ["archFolderMappings"] = ArchFolderMappings
@@ -203,6 +210,8 @@ public class WhatTheDuckExtension : Extension
             ["trimPromptVariables"] = TrimPromptVariables,
             ["metadataColumnMinWidth"] = MetadataColumnMinWidth,
             ["normalizeOutputFilenames"] = OutputFilenameNormalization.Enabled,
+            ["miniMaxImageTextEncoder"] = MiniMaxImageTextEncoder.Selection,
+            ["clipProjInstalled"] = MiniMaxImageTextEncoder.Installed,
             ["clipboardPathFrom"] = ClipboardPathFrom,
             ["clipboardPathTo"] = ClipboardPathTo,
             // Swarm's own base path, offered as the Server Path Prefix placeholder since dumps
@@ -215,10 +224,15 @@ public class WhatTheDuckExtension : Extension
 
     public async Task<JObject> WhatTheDuckSaveSettings(Session session, bool keyboardNavigationEnabled, bool trimPromptVariables = false, string archFolderMappings = null, string clipboardPathFrom = "", string clipboardPathTo = "",
         [API.APIParameter("Normalize Unicode in future output filenames before saving, using the server platform's normalization form. Defaults to false.")] bool normalizeOutputFilenames = false,
-        [API.APIParameter("Minimum remaining width in pixels for Auto metadata layout (160-960). Omit to keep current setting.")] string metadataColumnMinWidth = null)
+        [API.APIParameter("Minimum remaining width in pixels for Auto metadata layout (160-960). Omit to keep current setting.")] string metadataColumnMinWidth = null,
+        [API.APIParameter("MiniMax H3 Image text encoder (32b, 8b, or 4b). Omit to keep the current setting.")] string miniMaxImageTextEncoder = null)
     {
         try
         {
+            if (miniMaxImageTextEncoder is not null && !MiniMaxImageTextEncoder.IsValid(miniMaxImageTextEncoder))
+            {
+                throw new ArgumentException("MiniMax H3 Image text encoder must be 32B, 8B, or 4B.");
+            }
             int parsedMetadataColumnMinWidth = MetadataColumnMinWidth;
             if (metadataColumnMinWidth is not null &&
                 (!int.TryParse(metadataColumnMinWidth, out parsedMetadataColumnMinWidth) || parsedMetadataColumnMinWidth < 160 || parsedMetadataColumnMinWidth > 960))
@@ -239,6 +253,10 @@ public class WhatTheDuckExtension : Extension
             if (archFolderMappings is not null)
             {
                 ArchFolderMappings = SanitizeArchMappings(JArray.Parse(string.IsNullOrWhiteSpace(archFolderMappings) ? "[]" : archFolderMappings));
+            }
+            if (miniMaxImageTextEncoder is not null)
+            {
+                MiniMaxImageTextEncoder.Selection = miniMaxImageTextEncoder;
             }
             SaveSettings();
             Logs.Info($"WhatTheDuck: Settings updated - keyboard navigation: {keyboardNavigationEnabled}, trim prompt variables: {trimPromptVariables}, normalize output filenames: {normalizeOutputFilenames}");
