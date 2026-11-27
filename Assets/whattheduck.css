@@ -135,6 +135,111 @@
     resize: vertical;
 }
 
+.current-image-data .param_view_block.wtd-json-prompt {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    box-sizing: border-box;
+    width: calc(100% - 10px);
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    color: var(--text);
+    text-align: start;
+}
+.wtd-json-prompt > .param_view_name {
+    margin-inline-end: auto;
+    font-weight: 600;
+}
+.wtd-json-prompt > .wtd-json-reader,
+.wtd-json-prompt > .wtd-json-source {
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0.55rem 0 0.15rem;
+    border-top: 1px solid var(--light-border);
+    color: var(--text);
+    font-size: 0.92rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.wtd-json-prompt > [hidden] {
+    display: none;
+}
+.wtd-json-source,
+.wtd-json-color {
+    font-family: var(--font-monospace, monospace);
+}
+.wtd-json-source,
+.wtd-json-value {
+    white-space: pre-wrap;
+}
+.wtd-json-field {
+    margin: 0;
+    padding: 0.25rem 0;
+}
+.wtd-json-field dt {
+    display: inline;
+    color: var(--text-soft);
+    font-size: 0.88em;
+    font-weight: 600;
+}
+.wtd-json-field dt::after {
+    content: " · ";
+}
+.wtd-json-count {
+    margin-inline-start: 0.6rem;
+    color: var(--text-soft);
+    font-size: 0.88em;
+    font-weight: normal;
+}
+.wtd-json-field dd {
+    display: inline;
+    margin: 0;
+}
+.wtd-json-fields > * + .wtd-json-section,
+.wtd-json-record + .wtd-json-record {
+    border-top: 1px solid var(--light-border);
+}
+.wtd-json-heading {
+    padding: 0.4rem 0;
+    cursor: pointer;
+    font-weight: 600;
+}
+.wtd-json-heading:focus-visible,
+.wtd-json-toggle:focus-visible {
+    outline: 2px solid var(--emphasis);
+    outline-offset: 1px;
+}
+.wtd-json-list {
+    margin: 0;
+    padding-inline-start: 2rem;
+}
+.wtd-json-record {
+    list-style: none;
+    margin-inline-start: -2rem;
+    padding-inline-start: 0.45rem;
+    border-inline-start: 1px solid var(--light-border);
+}
+.wtd-json-palette > .wtd-json-color {
+    margin-inline-end: 0.5rem;
+}
+.wtd-json-color {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 100%;
+    font-size: 0.9em;
+}
+.wtd-json-swatch {
+    flex: none;
+    width: 0.85rem;
+    height: 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--text) 45%, transparent);
+    border-radius: 0.15rem;
+}
+
 /* Edit Prompt feature */
 .wtd-prompt-edit-button {
     /* The copy button is float:right; floating this right too (while staying after

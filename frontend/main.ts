@@ -5,6 +5,7 @@ import { initMetadataColumnWidth } from "./metadataColumnWidth";
 import { modelHashOverride } from "./modelHashOverride";
 import { modelMultiSelect } from "./modelMultiSelect";
 import { promptEdit } from "./promptEdit";
+import { initPromptReader } from "./promptReader";
 import { promptResize } from "./promptResize";
 import { redo } from "./redo";
 import { whatTheDuck } from "./settings";
@@ -16,6 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initMetadataColumnWidth();
     whatTheDuck.init();
     promptEdit.init();
+    initPromptReader();
     promptResize.init();
     archFolders.init();
     comfyWorkflowSave.init();
