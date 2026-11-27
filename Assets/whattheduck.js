@@ -252,12 +252,180 @@
     init
   };
 
+  // frontend/redo.ts
+  var BUTTON_NAME = "Redo";
+  var BUTTON_TITLE = "Generate a new image with a fresh random seed, reusing every other setting from this image (including the already-finalized prompt — wildcards and MagicPrompt are not re-rolled).";
+  var registered = false;
+  var NON_PARAM_KEYS = /* @__PURE__ */ new Set(["swarm_version"]);
+  var parseSwarmMetadata = (raw) => {
+    if (!raw) {
+      return null;
+    }
+    let jsonStr = null;
+    try {
+      jsonStr = interpretMetadata(raw);
+    } catch {
+      jsonStr = null;
+    }
+    if (!jsonStr) {
+      jsonStr = raw;
+    }
+    try {
+      const obj = JSON.parse(jsonStr);
+      if (obj && typeof obj === "object" && obj.sui_image_params) {
+        return obj;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  var buildRedoInput = (meta, preserveMagicPrompt = false) => {
+    const params = meta.sui_image_params ?? {};
+    const input = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (NON_PARAM_KEYS.has(key)) {
+        continue;
+      }
+      input[key] = value;
+    }
+    input.seed = -1;
+    input.images = 1;
+    input.batchsize = 1;
+    const extra = meta.sui_extra_data ?? {};
+    const extraMetadata = {};
+    if (typeof extra.original_prompt === "string") {
+      extraMetadata.original_prompt = extra.original_prompt;
+    }
+    if (typeof extra.original_negativeprompt === "string") {
+      extraMetadata.original_negativeprompt = extra.original_negativeprompt;
+    }
+    if (preserveMagicPrompt && typeof input.prompt === "string") {
+      extraMetadata.mp_is_refining = true;
+      extraMetadata.mp_refined_prompt = input.prompt;
+      const variables = extra.mp_variables;
+      if (variables && typeof variables === "object" && !Array.isArray(variables)) {
+        extraMetadata.mp_refined_variables = JSON.stringify(variables);
+      }
+    }
+    if (Object.keys(extraMetadata).length > 0) {
+      input.extra_metadata = extraMetadata;
+    }
+    return input;
+  };
+  var onRedoClick = () => {
+    const el = currentImageHelper.getCurrentImage();
+    const raw = el?.dataset?.metadata || currentMetadataVal;
+    const meta = parseSwarmMetadata(raw);
+    if (!meta) {
+      showError("No image parameters available to redo.");
+      return;
+    }
+    const redoInput = buildRedoInput(
+      meta,
+      typeof magicPromptRefineImage === "function"
+    );
+    mainGenHandler.doGenerate(
+      {},
+      {},
+      (actualInput) => {
+        for (const key of Object.keys(actualInput)) {
+          delete actualInput[key];
+        }
+        Object.assign(actualInput, redoInput);
+      }
+    );
+  };
+  var init2 = () => {
+    if (registered) {
+      return;
+    }
+    if (typeof registerMediaButton !== "function") {
+      return;
+    }
+    registered = true;
+    registerMediaButton(
+      BUTTON_NAME,
+      onRedoClick,
+      BUTTON_TITLE,
+      ["image", "video"],
+      false,
+      true
+    );
+  };
+  var redo = {
+    init: init2,
+    run: onRedoClick
+  };
+
+  // frontend/batchSeedSort.ts
+  var tileSeed = (tile) => {
+    const metadata = tile.dataset.metadata?.replace(
+      /("seed"\s*:\s*)(-?\d{16,})(?=\s*[,}])/g,
+      '$1"$2"'
+    );
+    const seed = parseSwarmMetadata(metadata)?.sui_image_params?.seed;
+    if (typeof seed === "number" && Number.isSafeInteger(seed)) {
+      return BigInt(seed);
+    }
+    return typeof seed === "string" && /^-?\d+$/.test(seed) ? BigInt(seed) : null;
+  };
+  var sortBatches = (sidebar) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const tile of sidebar.querySelectorAll(
+      ".image-block[data-request_id]"
+    )) {
+      const requestId = tile.dataset.request_id;
+      if (!requestId) continue;
+      let group = groups.get(requestId);
+      if (!group) {
+        group = { first: tile, wrapper: null, tiles: [] };
+        groups.set(requestId, group);
+      }
+      group.wrapper ??= tile.closest(".batch-container");
+      group.tiles.push({ tile, seed: tileSeed(tile) });
+    }
+    for (const { first, wrapper, tiles } of groups.values()) {
+      if (wrapper && first.parentElement === sidebar) first.before(wrapper);
+      const parent = wrapper ?? sidebar;
+      let next = wrapper ? wrapper.firstElementChild : first;
+      tiles.sort(({ seed: a }, { seed: b }) => {
+        if (a === b) return 0;
+        if (a === null) return 1;
+        if (b === null) return -1;
+        return a < b ? -1 : 1;
+      });
+      for (const { tile } of tiles) {
+        if (tile === next) next = tile.nextElementSibling;
+        else parent.insertBefore(tile, next);
+      }
+    }
+  };
+  var initBatchSeedSort = () => {
+    const menu = document.getElementById("popover_batchgear");
+    if (!menu || document.getElementById("wtd-sort-by-seed")) return;
+    const row = document.createElement("div");
+    row.className = "batchgear-toggler";
+    row.title = "Group images by generation request and sort each batch by seed, lowest first.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "wtd-sort-by-seed";
+    button.className = "basic-button translate";
+    button.textContent = "Sort by Seed";
+    button.addEventListener("click", () => {
+      const batch = document.getElementById("current_image_batch");
+      if (batch) sortBatches(batch);
+    });
+    row.append(button);
+    menu.append(row);
+  };
+
   // frontend/comfyWorkflowSave.ts
   var BUTTON_ID = "wtd_comfy_save_workflow_button";
   var ROW_ID = "wtd_comfy_save_workflow_row";
   var ROW_CLASS = "wtd-comfy-save-row";
   var BUTTON_LABEL = "Import & Save To Server";
-  var BUTTON_TITLE = "Import the generate tab's workflow into the editor, and save it plus the payload it was built from as JSON files on the machine running SwarmUI.";
+  var BUTTON_TITLE2 = "Import the generate tab's workflow into the editor, and save it plus the payload it was built from as JSON files on the machine running SwarmUI.";
   var MARK_CLASS = "wtd-comfy-save-mark";
   var BUSY_MARK = "…";
   var DONE_MARK = "✓";
@@ -366,7 +534,7 @@
     btn.type = "button";
     btn.id = BUTTON_ID;
     btn.className = "basic-button comfy-small-button comfy-left-button";
-    btn.title = BUTTON_TITLE;
+    btn.title = BUTTON_TITLE2;
     btn.textContent = BUTTON_LABEL;
     btn.addEventListener("click", onSaveClick);
     const quickload = rootDoc.querySelector(
@@ -385,7 +553,7 @@
     importRow.insertAdjacentElement("afterend", row);
     return true;
   }
-  var init2 = () => {
+  var init3 = () => {
     if (started2) {
       return;
     }
@@ -401,7 +569,7 @@
     observer.observe(document.body, { childList: true, subtree: true });
   };
   var comfyWorkflowSave = {
-    init: init2
+    init: init3
   };
 
   // frontend/metadataColumnWidth.ts
@@ -1007,7 +1175,7 @@ ${failures.join("\n")}`
     document.getElementById(SAVE_ID)?.addEventListener("click", onSave);
     modal.querySelector('[data-bs-dismiss="modal"]')?.addEventListener("click", () => hideModal());
   }
-  var init3 = () => {
+  var init4 = () => {
     if (started4) {
       return;
     }
@@ -1018,7 +1186,7 @@ ${failures.join("\n")}`
     injectEditButtons(document);
   };
   var promptEdit = {
-    init: init3
+    init: init4
   };
 
   // frontend/promptResize.ts
@@ -1043,112 +1211,6 @@ ${failures.join("\n")}`
     globalThis.dynamicSizeTextBox(prompt);
   }
   var promptResize = { init: initPromptResize };
-
-  // frontend/redo.ts
-  var BUTTON_NAME = "Redo";
-  var BUTTON_TITLE2 = "Generate a new image with a fresh random seed, reusing every other setting from this image (including the already-finalized prompt — wildcards and MagicPrompt are not re-rolled).";
-  var registered = false;
-  var NON_PARAM_KEYS = /* @__PURE__ */ new Set(["swarm_version"]);
-  var parseSwarmMetadata = (raw) => {
-    if (!raw) {
-      return null;
-    }
-    let jsonStr = null;
-    try {
-      jsonStr = interpretMetadata(raw);
-    } catch {
-      jsonStr = null;
-    }
-    if (!jsonStr) {
-      jsonStr = raw;
-    }
-    try {
-      const obj = JSON.parse(jsonStr);
-      if (obj && typeof obj === "object" && obj.sui_image_params) {
-        return obj;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  };
-  var buildRedoInput = (meta, preserveMagicPrompt = false) => {
-    const params = meta.sui_image_params ?? {};
-    const input = {};
-    for (const [key, value] of Object.entries(params)) {
-      if (NON_PARAM_KEYS.has(key)) {
-        continue;
-      }
-      input[key] = value;
-    }
-    input.seed = -1;
-    input.images = 1;
-    input.batchsize = 1;
-    const extra = meta.sui_extra_data ?? {};
-    const extraMetadata = {};
-    if (typeof extra.original_prompt === "string") {
-      extraMetadata.original_prompt = extra.original_prompt;
-    }
-    if (typeof extra.original_negativeprompt === "string") {
-      extraMetadata.original_negativeprompt = extra.original_negativeprompt;
-    }
-    if (preserveMagicPrompt && typeof input.prompt === "string") {
-      extraMetadata.mp_is_refining = true;
-      extraMetadata.mp_refined_prompt = input.prompt;
-      const variables = extra.mp_variables;
-      if (variables && typeof variables === "object" && !Array.isArray(variables)) {
-        extraMetadata.mp_refined_variables = JSON.stringify(variables);
-      }
-    }
-    if (Object.keys(extraMetadata).length > 0) {
-      input.extra_metadata = extraMetadata;
-    }
-    return input;
-  };
-  var onRedoClick = () => {
-    const el = currentImageHelper.getCurrentImage();
-    const raw = el?.dataset?.metadata || currentMetadataVal;
-    const meta = parseSwarmMetadata(raw);
-    if (!meta) {
-      showError("No image parameters available to redo.");
-      return;
-    }
-    const redoInput = buildRedoInput(
-      meta,
-      typeof magicPromptRefineImage === "function"
-    );
-    mainGenHandler.doGenerate(
-      {},
-      {},
-      (actualInput) => {
-        for (const key of Object.keys(actualInput)) {
-          delete actualInput[key];
-        }
-        Object.assign(actualInput, redoInput);
-      }
-    );
-  };
-  var init4 = () => {
-    if (registered) {
-      return;
-    }
-    if (typeof registerMediaButton !== "function") {
-      return;
-    }
-    registered = true;
-    registerMediaButton(
-      BUTTON_NAME,
-      onRedoClick,
-      BUTTON_TITLE2,
-      ["image", "video"],
-      false,
-      true
-    );
-  };
-  var redo = {
-    init: init4,
-    run: onRedoClick
-  };
 
   // frontend/escape.ts
   var escapeHtml = (text) => {
@@ -2396,6 +2458,7 @@ ${failures.join("\n")}`
   // frontend/main.ts
   redo.init();
   document.addEventListener("DOMContentLoaded", () => {
+    initBatchSeedSort();
     initMetadataColumnWidth();
     whatTheDuck.init();
     promptEdit.init();

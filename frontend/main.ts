@@ -1,4 +1,5 @@
 import { archFolders } from "./archFolders";
+import { initBatchSeedSort } from "./batchSeedSort";
 import { comfyWorkflowSave } from "./comfyWorkflowSave";
 import { initMetadataColumnWidth } from "./metadataColumnWidth";
 import { modelHashOverride } from "./modelHashOverride";
@@ -11,6 +12,7 @@ import { whatTheDuck } from "./settings";
 redo.init();
 
 document.addEventListener("DOMContentLoaded", () => {
+    initBatchSeedSort();
     initMetadataColumnWidth();
     whatTheDuck.init();
     promptEdit.init();
