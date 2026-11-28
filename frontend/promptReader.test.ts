@@ -165,6 +165,99 @@ describe("JSON prompt reading view", () => {
         expect(originalAction).toHaveBeenCalledTimes(1);
     });
 
+    it("reads, toggles, and copies Video Stages independently of a JSON prompt", async () => {
+        const prompt = '{"scene":"beach"}';
+        const stages =
+            '{\r\n  "schemaVersion": 11, "clips": [{"id":"clip_1_2","stages":[{"steps":4}]}]\r\n}';
+        image.dataset.metadata = JSON.stringify({
+            sui_image_params: { prompt, videostages: stages },
+        });
+        const promptBlock = entry("Prompt:", prompt);
+        const stageBlock = entry("Video Stages:", stages);
+        stageBlock.querySelector("button").remove();
+        metadata.append(promptBlock, stageBlock);
+        globalThis.copyText = jest.fn();
+        globalThis.doNoticePopover = jest.fn();
+        initPromptReader();
+        const reader =
+            stageBlock.querySelector<HTMLElement>(".wtd-json-reader");
+        expect(reader.textContent).toContain("clip_1_2");
+        const nested = Array.from(reader.querySelectorAll("details")).find(
+            (group) => group.querySelector("summary").title === "stages",
+        );
+        nested.open = true;
+        nested.dispatchEvent(new Event("toggle"));
+        expect(nested.textContent).toContain("Steps4");
+        const toggle =
+            stageBlock.querySelector<HTMLButtonElement>(".wtd-json-toggle");
+        toggle.click();
+        expect(reader.hidden).toBe(true);
+        expect(
+            promptBlock.querySelector<HTMLElement>(".wtd-json-reader").hidden,
+        ).toBe(false);
+        expect(stageBlock.querySelector(".wtd-json-source").textContent).toBe(
+            stages,
+        );
+        const copy = stageBlock.querySelector<HTMLButtonElement>(
+            'button[title="Copy JSON"]',
+        );
+        copy.click();
+        expect(copyText).toHaveBeenCalledWith(stages);
+        await Promise.resolve();
+        expect(stageBlock.querySelectorAll("button")).toHaveLength(2);
+    });
+
+    it("carries open and closed sections between videos by clip position and field", async () => {
+        const selectVideo = async (steps: number) => {
+            const config = JSON.stringify({
+                clips: [{ stages: [{ steps }] }, { stages: [{ steps: 12 }] }],
+            });
+            const stages = entry("Video Stages:", config);
+            const prompt = entry("Prompt:", config);
+            metadata.replaceChildren(stages, prompt);
+            await Promise.resolve();
+            return { stages, prompt };
+        };
+        const groups = (block: HTMLElement, key: string) =>
+            Array.from(
+                block.querySelectorAll<HTMLDetailsElement>("details"),
+            ).filter(
+                (details) => details.querySelector("summary").title === key,
+            );
+        initPromptReader();
+        let video = await selectVideo(4);
+        const initial = groups(video.stages, "stages")[0];
+        expect(initial.open).toBe(false);
+        initial.querySelector("summary").click();
+        video = await selectVideo(8);
+        const [first, second] = groups(video.stages, "stages");
+        expect(first.open).toBe(true);
+        expect(first.querySelector("dd").textContent).toBe("8");
+        expect(second.open).toBe(false);
+        expect(groups(video.prompt, "stages")[0].open).toBe(false);
+        first.querySelector("summary").click();
+        groups(video.stages, "clips")[0].querySelector("summary").click();
+        video = await selectVideo(16);
+        const clips = groups(video.stages, "clips")[0];
+        expect(clips.open).toBe(false);
+        clips.open = true;
+        clips.dispatchEvent(new Event("toggle"));
+        expect(groups(video.stages, "stages")[0].open).toBe(false);
+    });
+
+    it("recognizes the bare videostages key and leaves invalid or unrelated entries alone", () => {
+        const valid = entry("videostages:", '{"clips":[]}');
+        const invalid = entry("Video Stages:", "{bad json}");
+        const unrelated = entry("Video Stages Enabled:", "true");
+        metadata.append(valid, invalid, unrelated);
+        initPromptReader();
+        expect(valid.querySelector(".wtd-json-reader").textContent).toContain(
+            "Clips",
+        );
+        expect(invalid.querySelector(".wtd-json-reader")).toBeNull();
+        expect(unrelated.querySelector(".wtd-json-reader")).toBeNull();
+    });
+
     it("only enhances complete JSON in the final prompt and follows image switches", async () => {
         metadata.append(
             entry("Original Prompt:", '{"first":1}'),

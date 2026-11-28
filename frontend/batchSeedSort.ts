@@ -44,7 +44,7 @@ const sortBatches = (sidebar: HTMLElement): void => {
             if (a === b) return 0;
             if (a === null) return 1;
             if (b === null) return -1;
-            return a < b ? -1 : 1;
+            return a > b ? -1 : 1;
         });
         for (const { tile } of tiles) {
             if (tile === next) next = tile.nextElementSibling;
@@ -60,7 +60,7 @@ export const initBatchSeedSort = (): void => {
     const row = document.createElement("div");
     row.className = "batchgear-toggler";
     row.title =
-        "Group images by generation request and sort each batch by seed, lowest first.";
+        "Group images by generation request and sort each batch by seed, highest first.";
     const button = document.createElement("button");
     button.type = "button";
     button.id = "wtd-sort-by-seed";

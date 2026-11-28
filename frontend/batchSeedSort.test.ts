@@ -26,7 +26,7 @@ const tile = (
     return element;
 };
 
-it("regroups three interleaved four-image requests and sorts each by seed", () => {
+it("regroups three interleaved four-image requests and sorts each by descending seed", () => {
     const groups = new Map<string, HTMLElement[]>();
     for (const seed of [3, 1, 4, 2]) {
         for (const request of ["b", "c", "a"]) {
@@ -36,7 +36,9 @@ it("regroups three interleaved four-image requests and sorts each by seed", () =
         }
     }
     button.click();
-    expect(Array.from(batch.children)).toEqual([...groups.values()].flat());
+    expect(Array.from(batch.children)).toEqual(
+        [...groups.values()].flatMap((group) => group.reverse()),
+    );
 });
 
 it("preserves ties and places seedless tiles at the end of their batch", () => {
@@ -48,12 +50,12 @@ it("preserves ties and places seedless tiles at the end of their batch", () => {
     const another2 = tile("a", "2");
     button.click();
     expect(Array.from(batch.children)).toEqual([
+        a10,
         a2,
         another2,
-        a10,
         unknown,
-        bLower,
         bMax,
+        bLower,
     ]);
 });
 
@@ -67,8 +69,8 @@ it("groups loose tiles alongside an existing batch container", () => {
     const looseLow = tile("a", "0");
 
     button.click();
-    expect(Array.from(batch.children)).toEqual([looseLow, looseHigh, group]);
-    expect(Array.from(group.children)).toEqual([low, high]);
+    expect(Array.from(batch.children)).toEqual([looseHigh, looseLow, group]);
+    expect(Array.from(group.children)).toEqual([high, low]);
 });
 
 it("reunites a request split by a change to Separate Batches", () => {
@@ -80,5 +82,5 @@ it("reunites a request split by a change to Separate Batches", () => {
     const wrapped = tile("a", "1", wrapper);
     button.click();
     expect(Array.from(batch.children)).toEqual([wrapper, other]);
-    expect(Array.from(wrapper.children)).toEqual([wrapped, loose]);
+    expect(Array.from(wrapper.children)).toEqual([loose, wrapped]);
 });

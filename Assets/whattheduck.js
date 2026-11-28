@@ -393,7 +393,7 @@
         if (a === b) return 0;
         if (a === null) return 1;
         if (b === null) return -1;
-        return a < b ? -1 : 1;
+        return a > b ? -1 : 1;
       });
       for (const { tile } of tiles) {
         if (tile === next) next = tile.nextElementSibling;
@@ -406,7 +406,7 @@
     if (!menu || document.getElementById("wtd-sort-by-seed")) return;
     const row = document.createElement("div");
     row.className = "batchgear-toggler";
-    row.title = "Group images by generation request and sort each batch by seed, lowest first.";
+    row.title = "Group images by generation request and sort each batch by seed, highest first.";
     const button = document.createElement("button");
     button.type = "button";
     button.id = "wtd-sort-by-seed";
@@ -1237,7 +1237,7 @@ ${failures.join("\n")}`
   function hasSection(value) {
     return isCollection(value) && Object.keys(value).length > 0 && !isPalette(value);
   }
-  function section(value, label, open, key) {
+  function section(value, label, open, path, saved, key) {
     const details = readerElement("details", "wtd-json-section");
     const summary = readerElement("summary", "wtd-json-heading", label);
     if (key !== void 0) summary.title = key;
@@ -1251,19 +1251,25 @@ ${failures.join("\n")}`
       );
     }
     details.append(summary);
+    if (saved) {
+      const sectionPath = JSON.stringify(path);
+      details.dataset.wtdVideoSection = sectionPath;
+      open = saved.get(sectionPath) ?? open;
+    }
+    details.open = open;
+    const contents = () => renderValue(value, false, saved, path);
     if (open) {
-      details.open = true;
-      details.append(renderValue(value));
+      details.append(contents());
     } else {
       details.addEventListener("toggle", () => {
-        if (details.open && !summary.nextElementSibling) {
-          details.append(renderValue(value));
+        if (details.isConnected && details.open && !summary.nextElementSibling) {
+          details.append(contents());
         }
       });
     }
     return details;
   }
-  function renderValue(value, openSections = false) {
+  function renderValue(value, openSections = false, saved, path = []) {
     if (!isCollection(value)) return scalar(value);
     if (isPalette(value)) {
       const palette = readerElement("span", "wtd-json-palette");
@@ -1284,7 +1290,13 @@ ${failures.join("\n")}`
         if (hasSection(item)) {
           row.className = "wtd-json-record";
           row.append(
-            section(item, `Item ${index + 1}`, !Array.isArray(item))
+            section(
+              item,
+              `Item ${index + 1}`,
+              !Array.isArray(item),
+              [...path, index],
+              saved
+            )
           );
         } else {
           row.append(renderValue(item));
@@ -1301,7 +1313,9 @@ ${failures.join("\n")}`
       const child = value[key];
       const label = distinctLabels ? labels[index] : JSON.stringify(key);
       if (hasSection(child)) {
-        fields.append(section(child, label, openSections, key));
+        fields.append(
+          section(child, label, openSections, [...path, key], saved, key)
+        );
       } else {
         const row = readerElement("dl", "wtd-json-field");
         const term = readerElement("dt", "", label);
@@ -1318,6 +1332,7 @@ ${failures.join("\n")}`
     const area = document.getElementById("current_image");
     if (!area) return;
     const processed = /* @__PURE__ */ new WeakSet();
+    const videoSections = /* @__PURE__ */ new Map();
     function refresh() {
       for (const source of area.querySelectorAll(
         ".current-image-data > .param_view_block > .param_view"
@@ -1326,11 +1341,14 @@ ${failures.join("\n")}`
         processed.add(source);
         const block = source.parentElement;
         const label = block.querySelector(":scope > .param_view_name")?.textContent.trim();
-        if (!/^(?:Interpreted Prompt|Prompt):?$/i.test(label ?? ""))
+        const isVideoStages = /^video ?stages:?$/i.test(label ?? "");
+        if (!isVideoStages && !/^(?:Interpreted Prompt|Prompt):?$/i.test(label ?? ""))
           continue;
         const displayed = source.textContent;
         const metadata = currentImageHelper.getCurrentImage()?.dataset.metadata;
-        const raw = readPositivePrompt(metadata) || displayed;
+        const params = parseSwarmMetadata(metadata)?.sui_image_params;
+        const stored = params?.[isVideoStages ? "videostages" : "prompt"];
+        const raw = String(stored ?? "") || displayed;
         let value;
         try {
           value = parsePrompt(raw);
@@ -1338,7 +1356,13 @@ ${failures.join("\n")}`
           continue;
         }
         const reader = readerElement("div", "wtd-json-reader");
-        reader.append(renderValue(value, true));
+        reader.append(
+          renderValue(
+            value,
+            true,
+            isVideoStages ? videoSections : void 0
+          )
+        );
         const toggle = readerElement(
           "button",
           "basic-button wtd-json-toggle",
@@ -1355,24 +1379,37 @@ ${failures.join("\n")}`
         source.classList.add("wtd-json-source");
         source.textContent = raw;
         source.after(toggle);
-        const copy = block.querySelector(
+        const existingCopy = block.querySelector(
           ":scope > .prompt-copy-button"
         );
-        if (copy) {
-          copy.textContent = "Copy JSON";
-          copy.title = "Copy JSON";
-          if (raw.replace(/\r\n?/g, "\n") !== displayed) {
-            copy.onclick = () => {
-              copyText(raw);
-              doNoticePopover("Copied!", "notice-pop-green");
-            };
-          }
+        const copy = existingCopy ?? readerElement("button", "basic-button");
+        copy.type = "button";
+        copy.textContent = "Copy JSON";
+        copy.title = "Copy JSON";
+        if (!existingCopy || raw.replace(/\r\n?/g, "\n") !== displayed) {
+          copy.onclick = () => {
+            copyText(raw);
+            doNoticePopover("Copied!", "notice-pop-green");
+          };
         }
+        if (!existingCopy) toggle.after(copy);
         block.classList.add("wtd-json-prompt");
         block.append(reader);
       }
     }
-    new MutationObserver(refresh).observe(area, {
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        const details = change.target;
+        if (change.type === "attributes" && details instanceof HTMLDetailsElement && details.dataset.wtdVideoSection !== void 0) {
+          videoSections.set(
+            details.dataset.wtdVideoSection,
+            details.open
+          );
+        }
+      }
+      if (changes.some((change) => change.type === "childList")) refresh();
+    }).observe(area, {
+      attributeFilter: ["open"],
       childList: true,
       subtree: true
     });

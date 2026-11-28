@@ -1,4 +1,4 @@
-import { readPositivePrompt } from "./promptEdit";
+import { parseSwarmMetadata } from "./redo";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Collection = Json[] | { [key: string]: Json };
@@ -86,6 +86,8 @@ function section(
     value: Collection,
     label: string,
     open: boolean,
+    path: (string | number)[],
+    saved: ReadonlyMap<string, boolean> | undefined,
     key?: string,
 ): HTMLDetailsElement {
     const details = readerElement("details", "wtd-json-section");
@@ -101,20 +103,35 @@ function section(
         );
     }
     details.append(summary);
+    if (saved) {
+        const sectionPath = JSON.stringify(path);
+        details.dataset.wtdVideoSection = sectionPath;
+        open = saved.get(sectionPath) ?? open;
+    }
+    details.open = open;
+    const contents = () => renderValue(value, false, saved, path);
     if (open) {
-        details.open = true;
-        details.append(renderValue(value));
+        details.append(contents());
     } else {
         details.addEventListener("toggle", () => {
-            if (details.open && !summary.nextElementSibling) {
-                details.append(renderValue(value));
+            if (
+                details.isConnected &&
+                details.open &&
+                !summary.nextElementSibling
+            ) {
+                details.append(contents());
             }
         });
     }
     return details;
 }
 
-function renderValue(value: Json, openSections = false): HTMLElement {
+function renderValue(
+    value: Json,
+    openSections = false,
+    saved?: ReadonlyMap<string, boolean>,
+    path: (string | number)[] = [],
+): HTMLElement {
     if (!isCollection(value)) return scalar(value);
     if (isPalette(value)) {
         const palette = readerElement("span", "wtd-json-palette");
@@ -135,7 +152,13 @@ function renderValue(value: Json, openSections = false): HTMLElement {
             if (hasSection(item)) {
                 row.className = "wtd-json-record";
                 row.append(
-                    section(item, `Item ${index + 1}`, !Array.isArray(item)),
+                    section(
+                        item,
+                        `Item ${index + 1}`,
+                        !Array.isArray(item),
+                        [...path, index],
+                        saved,
+                    ),
                 );
             } else {
                 row.append(renderValue(item));
@@ -152,7 +175,9 @@ function renderValue(value: Json, openSections = false): HTMLElement {
         const child = value[key];
         const label = distinctLabels ? labels[index] : JSON.stringify(key);
         if (hasSection(child)) {
-            fields.append(section(child, label, openSections, key));
+            fields.append(
+                section(child, label, openSections, [...path, key], saved, key),
+            );
         } else {
             const row = readerElement("dl", "wtd-json-field");
             const term = readerElement("dt", "", label);
@@ -170,6 +195,7 @@ export function initPromptReader(): void {
     const area = document.getElementById("current_image");
     if (!area) return;
     const processed = new WeakSet<Element>();
+    const videoSections = new Map<string, boolean>();
     function refresh() {
         for (const source of area.querySelectorAll<HTMLElement>(
             ".current-image-data > .param_view_block > .param_view",
@@ -180,12 +206,18 @@ export function initPromptReader(): void {
             const label = block
                 .querySelector(":scope > .param_view_name")
                 ?.textContent.trim();
-            if (!/^(?:Interpreted Prompt|Prompt):?$/i.test(label ?? ""))
+            const isVideoStages = /^video ?stages:?$/i.test(label ?? "");
+            if (
+                !isVideoStages &&
+                !/^(?:Interpreted Prompt|Prompt):?$/i.test(label ?? "")
+            )
                 continue;
             const displayed = source.textContent;
             const metadata =
                 currentImageHelper.getCurrentImage()?.dataset.metadata;
-            const raw = readPositivePrompt(metadata) || displayed;
+            const params = parseSwarmMetadata(metadata)?.sui_image_params;
+            const stored = params?.[isVideoStages ? "videostages" : "prompt"];
+            const raw = String(stored ?? "") || displayed;
             let value: Json;
             try {
                 value = parsePrompt(raw);
@@ -193,7 +225,13 @@ export function initPromptReader(): void {
                 continue;
             }
             const reader = readerElement("div", "wtd-json-reader");
-            reader.append(renderValue(value, true));
+            reader.append(
+                renderValue(
+                    value,
+                    true,
+                    isVideoStages ? videoSections : undefined,
+                ),
+            );
             const toggle = readerElement(
                 "button",
                 "basic-button wtd-json-toggle",
@@ -210,24 +248,42 @@ export function initPromptReader(): void {
             source.classList.add("wtd-json-source");
             source.textContent = raw;
             source.after(toggle);
-            const copy = block.querySelector<HTMLButtonElement>(
+            const existingCopy = block.querySelector<HTMLButtonElement>(
                 ":scope > .prompt-copy-button",
             );
-            if (copy) {
-                copy.textContent = "Copy JSON";
-                copy.title = "Copy JSON";
-                if (raw.replace(/\r\n?/g, "\n") !== displayed) {
-                    copy.onclick = () => {
-                        copyText(raw);
-                        doNoticePopover("Copied!", "notice-pop-green");
-                    };
-                }
+            const copy =
+                existingCopy ?? readerElement("button", "basic-button");
+            copy.type = "button";
+            copy.textContent = "Copy JSON";
+            copy.title = "Copy JSON";
+            if (!existingCopy || raw.replace(/\r\n?/g, "\n") !== displayed) {
+                copy.onclick = () => {
+                    copyText(raw);
+                    doNoticePopover("Copied!", "notice-pop-green");
+                };
             }
+            if (!existingCopy) toggle.after(copy);
             block.classList.add("wtd-json-prompt");
             block.append(reader);
         }
     }
-    new MutationObserver(refresh).observe(area, {
+    new MutationObserver((changes) => {
+        for (const change of changes) {
+            const details = change.target;
+            if (
+                change.type === "attributes" &&
+                details instanceof HTMLDetailsElement &&
+                details.dataset.wtdVideoSection !== undefined
+            ) {
+                videoSections.set(
+                    details.dataset.wtdVideoSection,
+                    details.open,
+                );
+            }
+        }
+        if (changes.some((change) => change.type === "childList")) refresh();
+    }).observe(area, {
+        attributeFilter: ["open"],
         childList: true,
         subtree: true,
     });
