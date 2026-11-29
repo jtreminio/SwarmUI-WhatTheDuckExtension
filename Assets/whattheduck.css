@@ -135,6 +135,11 @@
     resize: vertical;
 }
 
+/* Video switches explicitly restore the metadata scroll position. */
+#current_image:has(.wtd-json-video-stages) {
+    overflow-anchor: none;
+}
+
 .current-image-data .param_view_block.wtd-json-prompt {
     display: inline-flex;
     flex-wrap: wrap;

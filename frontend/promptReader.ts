@@ -191,6 +191,56 @@ function renderValue(
     return fields;
 }
 
+function preserveVideoMetadataScroll(area: HTMLElement): void {
+    if (typeof setCurrentImage !== "function") return;
+    const original = setCurrentImage;
+    const currentVideo = () =>
+        area.querySelector<HTMLVideoElement>("video#current_image_img");
+    const maxScroll = () => area.scrollHeight - area.clientHeight;
+
+    globalThis.setCurrentImage = (...args) => {
+        const previous = currentVideo();
+        if (!previous) {
+            original(...args);
+            return;
+        }
+        const top = area.scrollTop;
+        const atBottom = top > 0 && top >= maxScroll() - 1;
+        original(...args);
+        const next = currentVideo();
+        if (!next || next === previous) return;
+
+        // The reader's observer formats the new metadata before this runs.
+        queueMicrotask(() => {
+            if (
+                !area.contains(next) ||
+                !area.querySelector(".wtd-json-video-stages")
+            ) {
+                return;
+            }
+            const restore = () => {
+                area.scrollTop = atBottom ? maxScroll() : top;
+            };
+            restore();
+            const applied = area.scrollTop;
+
+            // SwarmUI finalizes the video and metadata widths on loadeddata.
+            next.addEventListener(
+                "loadeddata",
+                () => {
+                    if (
+                        area.contains(next) &&
+                        area.scrollTop === Math.min(applied, maxScroll())
+                    ) {
+                        restore();
+                    }
+                },
+                { once: true },
+            );
+        });
+    };
+}
+
 export function initPromptReader(): void {
     const area = document.getElementById("current_image");
     if (!area) return;
@@ -264,6 +314,7 @@ export function initPromptReader(): void {
             }
             if (!existingCopy) toggle.after(copy);
             block.classList.add("wtd-json-prompt");
+            if (isVideoStages) block.classList.add("wtd-json-video-stages");
             block.append(reader);
         }
     }
@@ -288,4 +339,5 @@ export function initPromptReader(): void {
         subtree: true,
     });
     refresh();
+    preserveVideoMetadataScroll(area);
 }

@@ -1328,6 +1328,43 @@ ${failures.join("\n")}`
     }
     return fields;
   }
+  function preserveVideoMetadataScroll(area) {
+    if (typeof setCurrentImage !== "function") return;
+    const original = setCurrentImage;
+    const currentVideo = () => area.querySelector("video#current_image_img");
+    const maxScroll = () => area.scrollHeight - area.clientHeight;
+    globalThis.setCurrentImage = (...args) => {
+      const previous = currentVideo();
+      if (!previous) {
+        original(...args);
+        return;
+      }
+      const top = area.scrollTop;
+      const atBottom = top > 0 && top >= maxScroll() - 1;
+      original(...args);
+      const next = currentVideo();
+      if (!next || next === previous) return;
+      queueMicrotask(() => {
+        if (!area.contains(next) || !area.querySelector(".wtd-json-video-stages")) {
+          return;
+        }
+        const restore = () => {
+          area.scrollTop = atBottom ? maxScroll() : top;
+        };
+        restore();
+        const applied = area.scrollTop;
+        next.addEventListener(
+          "loadeddata",
+          () => {
+            if (area.contains(next) && area.scrollTop === Math.min(applied, maxScroll())) {
+              restore();
+            }
+          },
+          { once: true }
+        );
+      });
+    };
+  }
   function initPromptReader() {
     const area = document.getElementById("current_image");
     if (!area) return;
@@ -1394,6 +1431,7 @@ ${failures.join("\n")}`
         }
         if (!existingCopy) toggle.after(copy);
         block.classList.add("wtd-json-prompt");
+        if (isVideoStages) block.classList.add("wtd-json-video-stages");
         block.append(reader);
       }
     }
@@ -1414,6 +1452,7 @@ ${failures.join("\n")}`
       subtree: true
     });
     refresh();
+    preserveVideoMetadataScroll(area);
   }
 
   // frontend/promptResize.ts

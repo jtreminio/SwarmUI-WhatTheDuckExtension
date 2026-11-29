@@ -245,6 +245,54 @@ describe("JSON prompt reading view", () => {
         expect(groups(video.stages, "stages")[0].open).toBe(false);
     });
 
+    it.each([
+        { previous: 0, formatted: 0, loaded: 0 },
+        { previous: 150, formatted: 150, loaded: 150 },
+        { previous: 600, formatted: 300, loaded: 900 },
+        { previous: 600, formatted: 300, userScroll: 170, loaded: 170 },
+    ])("preserves video metadata scroll from $previous to $loaded", async ({
+        previous,
+        formatted,
+        userScroll,
+        loaded,
+    }) => {
+        const area = metadata.parentElement;
+        const original = globalThis.setCurrentImage;
+        const setVideo = () => {
+            const video = document.createElement("video");
+            video.id = "current_image_img";
+            area.querySelector("video")?.remove();
+            area.prepend(video);
+            metadata.replaceChildren(entry("Video Stages:", "{}"));
+            return video;
+        };
+        let height = 800;
+        Object.defineProperties(area, {
+            clientHeight: { value: 200 },
+            scrollHeight: { get: () => height },
+        });
+        setVideo();
+        area.scrollTop = previous;
+        globalThis.setCurrentImage = () => {
+            setVideo();
+            height = 500;
+            area.scrollTop = 250;
+        };
+
+        try {
+            initPromptReader();
+            setCurrentImage("next.webm");
+            await Promise.resolve();
+            expect(area.scrollTop).toBe(formatted);
+            if (userScroll !== undefined) area.scrollTop = userScroll;
+            height = 1100;
+            area.querySelector("video").dispatchEvent(new Event("loadeddata"));
+            expect(area.scrollTop).toBe(loaded);
+        } finally {
+            globalThis.setCurrentImage = original;
+        }
+    });
+
     it("recognizes the bare videostages key and leaves invalid or unrelated entries alone", () => {
         const valid = entry("videostages:", '{"clips":[]}');
         const invalid = entry("Video Stages:", "{bad json}");
